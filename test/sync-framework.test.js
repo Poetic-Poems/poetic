@@ -253,6 +253,32 @@ test('deletes framework files removed upstream between the synced commits', { sk
   assert.match(readFile(dir, '.poetic-version'), new RegExp(`^commit=${c2}$`, 'm'));
 });
 
+test('deletes an upstream-removed file that has uncommitted local edits', { skip: SKIP }, (t) => {
+  const base = tmpBase(t);
+  const up = path.join(base, 'upstream');
+  initRepo(up);
+  write(up, 'src/tools/tool.js', '// upstream tool v1\n');
+  write(up, 'src/tools/dead.js', '// dead migration tool\n');
+  const c1 = commitAll(up, 'chore: upstream v1');
+  fs.rmSync(path.join(up, 'src/tools/dead.js'));
+  const c2 = commitAll(up, 'chore: remove dead tool');
+
+  const { dir: cons } = makeConsumer(base, up, { versionCommit: c1 });
+  write(cons, 'src/tools/tool.js', '// upstream tool v1\n');
+  write(cons, 'src/tools/dead.js', '// dead migration tool\n');
+  commitAll(cons, 'chore: sync framework from poetic main');
+  // An uncommitted edit to the framework-owned file upstream has deleted.
+  write(cons, 'src/tools/dead.js', '// patched locally\n');
+
+  const res = runSync(cons, ['--ref', 'main']);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes('deleted src/tools/dead.js (removed upstream)'), res.stdout);
+  assert.ok(!fs.existsSync(path.join(cons, 'src/tools/dead.js')));
+  const staged = git(cons, 'diff', '--staged', '--name-status');
+  assert.match(staged, /^D\s+src\/tools\/dead\.js$/m, staged);
+  assert.match(readFile(cons, '.poetic-version'), new RegExp(`^commit=${c2}$`, 'm'));
+});
+
 test('does not delete an upstream-removed file that is in skip_paths', { skip: SKIP }, (t) => {
   const base = tmpBase(t);
   const up = path.join(base, 'upstream');

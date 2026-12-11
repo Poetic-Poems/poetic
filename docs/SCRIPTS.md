@@ -174,15 +174,16 @@ scripts/sync-framework.sh --commit         # also commit the staged sync
 7. Never delivers the files listed in `FRAMEWORK_EXCLUDE`: the tests of
    tooling that only the framework carries (its changelog gate and changelog
    assembly), which could only fail in this repo. If an earlier sync left a
-   copy of one here, the sync stages its deletion and reports it as
-   `deleted <path> (framework-only, not synced)`, unless `skip_paths` covers
-   it.
+   copy of one here, the sync stages its deletion (discarding any local edits
+   to it) and reports it as `deleted <path> (framework-only, not synced)`,
+   unless `skip_paths` covers it.
 8. Updates and stages `.poetic-version` with the synced channel, ref, and full
    commit hash.
 9. Stages the deletion of any framework file that upstream deleted between
-   the previously synced commit and this one, unless `skip_paths` covers it.
-   A file that is merely absent upstream is left alone, so files of this
-   repo's own that live in framework directories are safe.
+   the previously synced commit and this one, unless `skip_paths` covers it,
+   discarding any local edits to it. A file that is merely absent upstream is
+   left alone, so files of this repo's own that live in framework directories
+   are safe.
 10. Builds a summary of upstream commit messages between the previously
     synced commit (read from `.poetic-version` before it was overwritten) and
     this one, restricted to framework-owned paths. If that previous commit

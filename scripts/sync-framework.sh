@@ -294,9 +294,12 @@ else
       continue
     fi
     # Only remove paths the consumer actually tracks, so the echo is honest and
-    # a path the consumer never synced is a silent no-op.
+    # a path the consumer never synced is a silent no-op. The path is
+    # framework-owned and not skipped, so local edits to it are discarded
+    # (`-f`), as a checkout discards them on any other framework path; without
+    # it, `git rm` refuses the file and `set -e` ends the run half-staged.
     if git ls-files --error-unmatch -- "$deleted_path" >/dev/null 2>&1; then
-      git rm --quiet --ignore-unmatch -- "$deleted_path"
+      git rm -f --quiet --ignore-unmatch -- "$deleted_path"
       echo "  deleted $deleted_path (removed upstream)"
     fi
   done < <(git diff --name-only --diff-filter=D "$OLD_COMMIT" "$POETIC_COMMIT" -- "${FRAMEWORK_PATHS[@]}" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} 2>/dev/null || true)
