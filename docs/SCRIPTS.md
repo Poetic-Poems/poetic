@@ -152,31 +152,45 @@ scripts/sync-framework.sh --commit         # also commit the staged sync
 
 ### Workflow
 
-1. Adds (or updates) a `poetic` git remote pointing at the upstream repo.
-2. Fetches all tags and branches from `poetic` (unauthenticated, so CI auth
+1. Refuses to run in the poetic repository itself (recognised by its
+   `lib/changelog-grammar.sh`), which is the source of a sync, never its
+   target.
+2. Adds (or updates) a `poetic` git remote pointing at the upstream repo.
+3. Fetches all tags and branches from `poetic` (unauthenticated, so CI auth
    headers do not interfere with the public repo fetch).
-3. Resolves the requested ref — first as a remote branch, then as a tag.
-4. Syncs `scripts/sync-framework.sh` itself first. If it changed upstream (e.g.
+4. Resolves the requested ref — first as a remote branch, then as a tag.
+5. Syncs `scripts/sync-framework.sh` itself first. If it changed upstream (e.g.
    a new framework path was added to it), re-runs the updated copy before
    syncing anything else, so the rest of this run already has the current
    path list.
-5. Checks out each remaining framework-owned path at the resolved commit,
+6. Checks out each remaining framework-owned path at the resolved commit,
    unless the working tree already matches that commit for the path (a
    content comparison, not just "same ref as last time") — reported as
    `unchanged <path>` rather than `synced <path>`. This avoids bumping a
    file's modification time when nothing in it actually changed, which
    would otherwise cause the build scripts' incremental-rebuild checks (see
    `docs/BUILD.md`) to treat every output as stale after every sync.
-6. Skips any paths listed in `skip_paths` in `.poetic-config.yaml`.
-7. Updates and stages `.poetic-version` with the synced channel, ref, and full
+   Paths listed in `skip_paths` in `.poetic-config.yaml` are left alone.
+7. Never delivers the files listed in `FRAMEWORK_EXCLUDE`: the tests of
+   tooling that only the framework carries (its changelog gate and changelog
+   assembly), which could only fail in this repo. If an earlier sync left a
+   copy of one here, the sync stages its deletion and reports it as
+   `deleted <path> (framework-only, not synced)`, unless `skip_paths` covers
+   it.
+8. Updates and stages `.poetic-version` with the synced channel, ref, and full
    commit hash.
-8. Builds a summary of upstream commit messages between the previously synced
-   commit (read from `.poetic-version` before it was overwritten) and this
-   one, restricted to framework-owned paths. If that previous commit isn't in
-   the local object database (first-ever sync, or upstream history was
-   rewritten), the summary falls back to a note saying so instead of failing.
-9. If `--commit` was passed and there are staged changes, commits them —
-   using the summary as the commit body, when there is one.
+9. Stages the deletion of any framework file that upstream deleted between
+   the previously synced commit and this one, unless `skip_paths` covers it.
+   A file that is merely absent upstream is left alone, so files of this
+   repo's own that live in framework directories are safe.
+10. Builds a summary of upstream commit messages between the previously
+    synced commit (read from `.poetic-version` before it was overwritten) and
+    this one, restricted to framework-owned paths. If that previous commit
+    isn't in the local object database (first-ever sync, or upstream history was
+    rewritten), the summary falls back to a note saying so instead of
+    failing. Commits that touch only `FRAMEWORK_EXCLUDE` files are left out.
+11. If `--commit` was passed and there are staged changes, commits them —
+    using the summary as the commit body, when there is one.
 
 ### After syncing
 
@@ -206,7 +220,10 @@ skip_paths:
   - public/poetic-logo.svg
 ```
 
-Each path is compared exactly against the framework path list.
+An entry covers the path it names and, if that is a directory, everything
+beneath it: `test` keeps the whole of `test/` as this repo has it. A file
+inside a framework directory cannot be skipped on its own, except one listed
+in `FRAMEWORK_EXCLUDE`, whose earlier copy the sync would otherwise delete.
 
 ### Generated `public/*.js` artefacts
 
