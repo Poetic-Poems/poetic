@@ -53,15 +53,22 @@ cd "$(git rev-parse --show-toplevel)"
 
 # The framework repository itself is the source of a sync, never its target:
 # a run there would overwrite the branch's framework files with the upstream
-# ref's and stage the removal of its framework-only tests (FRAMEWORK_EXCLUDE
-# below). It is recognised by the tooling those tests cover, which only the
-# framework carries.
-PROVIDER_MARKER="lib/changelog-grammar.sh"  # sync-guard: ignore (consumers lack it by design)
-if git ls-files --error-unmatch -- "$PROVIDER_MARKER" >/dev/null 2>&1; then
-  echo "Error: this is the poetic framework repository (it tracks $PROVIDER_MARKER);" >&2
+# ref's. It is recognised by its origin, not by its files, because a
+# collection made with "Use this template", by clone + rewire or by forking
+# starts as a copy of the framework tree. The raw setting is read, not
+# `git remote get-url`, which would apply any insteadOf rewrite.
+ORIGIN_URL=$(git config --get remote.origin.url 2>/dev/null || true)
+if printf '%s\n' "$ORIGIN_URL" \
+    | grep -qiE '(^|[/:])Poetic-Poems/poetic(\.git)?/?$'; then
+  echo "Error: this is a clone of the poetic framework repository (origin is $ORIGIN_URL);" >&2
   echo "run sync-framework.sh in a consumer repository instead." >&2
   exit 1
 fi
+
+# A collection that started as a copy of the framework tree also carries the
+# tooling the FRAMEWORK_EXCLUDE tests cover, so those tests pass there and the
+# removal below leaves them alone. This file stands for that tooling.
+TOOLING_MARKER="lib/changelog-grammar.sh"  # sync-guard: ignore (consumers lack it by design)
 
 if git remote get-url "$POETIC_REMOTE" &>/dev/null; then
   git remote set-url "$POETIC_REMOTE" "$POETIC_URL"
@@ -254,9 +261,18 @@ done
 # listed in FRAMEWORK_EXCLUDE. Only a path the consumer tracks is touched, so
 # this is a silent no-op once the copy is gone. The file is framework-owned
 # and not skipped, so local edits to it are discarded (`-f`), as the checkout
-# above discards local edits to any other framework path.
+# above discards local edits to any other framework path. A repository that
+# carries the tooling (TOOLING_MARKER) keeps the tests, which pass there.
+HAS_TOOLING=false
+if git ls-files --error-unmatch -- "$TOOLING_MARKER" >/dev/null 2>&1; then
+  HAS_TOOLING=true
+fi
 for path in ${FRAMEWORK_EXCLUDE[@]+"${FRAMEWORK_EXCLUDE[@]}"}; do
   git ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || continue
+  if $HAS_TOOLING; then
+    echo "  kept    $path (framework-only; this repo has $TOOLING_MARKER)"
+    continue
+  fi
   if is_skipped "$path"; then
     echo "  skipped $path (local override; framework-only)"
     continue

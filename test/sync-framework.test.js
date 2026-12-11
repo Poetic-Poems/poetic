@@ -583,20 +583,56 @@ test('syncs normally when GIT_LITERAL_PATHSPECS=1 is inherited', { skip: SKIP },
   assert.ok(!fs.existsSync(path.join(cons, 'test/changelog-grammar.test.js')));
 });
 
-test('refuses to run in the framework repository itself', { skip: SKIP }, (t) => {
+test('refuses to run in a clone of the framework repository', { skip: SKIP }, async (t) => {
+  for (const origin of [
+    'https://github.com/Poetic-Poems/poetic.git',
+    'git@github.com:poetic-poems/poetic',
+  ]) {
+    await t.test(origin, () => {
+      const base = tmpBase(t);
+      const { dir: up } = makeUpstream(base);
+      const { dir: cons } = makeConsumer(base, up);
+      git(cons, 'remote', 'add', 'origin', origin);
+      const head = git(cons, 'rev-parse', 'HEAD');
+
+      const res = runSync(cons, ['--ref', 'main']);
+      assert.strictEqual(res.status, 1);
+      assert.ok(res.stderr.includes('this is a clone of the poetic framework repository'), res.stderr);
+      assert.strictEqual(git(cons, 'diff', '--staged', '--name-only'), '');
+      assert.strictEqual(git(cons, 'rev-parse', 'HEAD'), head);
+      assert.strictEqual(readFile(cons, 'docs/GUIDE.md'), 'local guide\n');
+    });
+  }
+});
+
+test('first sync of a collection copied from the framework tree keeps its framework-only tests', { skip: SKIP }, (t) => {
   const base = tmpBase(t);
   const { dir: up } = makeUpstream(base);
-  const { dir: cons } = makeConsumer(base, up);
-  write(cons, 'lib/changelog-grammar.sh', '# framework-only tooling\n');  // sync-guard: ignore (a fixture)
-  write(cons, 'test/changelog-grammar.test.js', '// framework-only\n');
-  const head = commitAll(cons, 'chore: look like the framework');
+  write(up, 'test/shared.test.js', '// a test consumers run\n');
+  write(up, 'test/changelog-grammar.test.js', '// framework-only\n');
+  commitAll(up, 'test: add tests');
 
-  const res = runSync(cons, ['--ref', 'main']);
-  assert.strictEqual(res.status, 1);
-  assert.ok(res.stderr.includes('this is the poetic framework repository'), res.stderr);
-  assert.strictEqual(git(cons, 'diff', '--staged', '--name-only'), '');
-  assert.strictEqual(git(cons, 'rev-parse', 'HEAD'), head);
-  assert.strictEqual(readFile(cons, 'docs/GUIDE.md'), 'local guide\n');
+  // "Use this template" or clone + rewire: the whole framework tree, its own
+  // origin, the tooling the framework-only tests cover, and no .poetic-version.
+  const cons = path.join(base, 'collection');
+  initRepo(cons);
+  fs.mkdirSync(path.join(cons, 'scripts'), { recursive: true });
+  fs.copyFileSync(SCRIPT_SRC, path.join(cons, 'scripts', 'sync-framework.sh'));
+  write(cons, 'lib/changelog-grammar.sh', '# framework-only tooling\n');  // sync-guard: ignore (a fixture)
+  write(cons, 'test/shared.test.js', '// a test consumers run\n');
+  write(cons, 'test/changelog-grammar.test.js', '// framework-only\n');
+  commitAll(cons, 'Initial commit');
+  git(cons, 'remote', 'add', 'origin', 'https://github.com/someone/my-poems.git');
+  git(cons, 'config', `url.${up}.insteadOf`, POETIC_URL);
+
+  const res = runSync(cons, []);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(readFile(cons, '.poetic-version'), /^commit=[0-9a-f]{40}$/m);
+  assert.ok(res.stdout.includes(
+    'kept    test/changelog-grammar.test.js (framework-only; this repo has lib/changelog-grammar.sh)'), // sync-guard: ignore
+  res.stdout);
+  assert.strictEqual(readFile(cons, 'test/changelog-grammar.test.js'), '// framework-only\n');
+  assert.doesNotMatch(git(cons, 'diff', '--staged', '--name-only'), /changelog/);
 });
 
 // The guard for the exclusion above: a file the sync delivers must not reach
@@ -709,10 +745,10 @@ test('every synced file only reaches repository files the sync also delivers', {
       `FRAMEWORK_EXCLUDE lists ${rel}, which is not inside a FRAMEWORK_PATHS directory`);
   }
 
-  const marker = script.match(/^PROVIDER_MARKER="([^"]+)"/m);
-  assert.ok(marker, 'PROVIDER_MARKER="…" not found in scripts/sync-framework.sh');
+  const marker = script.match(/^TOOLING_MARKER="([^"]+)"/m);
+  assert.ok(marker, 'TOOLING_MARKER="…" not found in scripts/sync-framework.sh');
   assert.ok(isFile(marker[1]) && !isSynced(marker[1]),
-    `PROVIDER_MARKER ${marker[1]} must be a framework file that the sync does not deliver`);
+    `TOOLING_MARKER ${marker[1]} must be a framework file that the sync does not deliver`);
 
   const problems = new Set();
   for (const rel of synced.flatMap(walk)) {

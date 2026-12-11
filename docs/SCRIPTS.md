@@ -152,9 +152,10 @@ scripts/sync-framework.sh --commit         # also commit the staged sync
 
 ### Workflow
 
-1. Refuses to run in the poetic repository itself (recognised by its
-   `lib/changelog-grammar.sh`), which is the source of a sync, never its
-   target.
+1. Refuses to run in a clone of the poetic repository itself (one whose
+   `origin` is `Poetic-Poems/poetic`), which is the source of a sync, never
+   its target. A collection made from the template, by clone + rewire or by
+   forking has its own `origin`, so it syncs normally.
 2. Adds (or updates) a `poetic` git remote pointing at the upstream repo.
 3. Fetches all tags and branches from `poetic` (unauthenticated, so CI auth
    headers do not interfere with the public repo fetch).
@@ -176,7 +177,10 @@ scripts/sync-framework.sh --commit         # also commit the staged sync
    assembly), which could only fail in this repo. If an earlier sync left a
    copy of one here, the sync stages its deletion (discarding any local edits
    to it) and reports it as `deleted <path> (framework-only, not synced)`,
-   unless `skip_paths` covers it.
+   unless `skip_paths` covers it. A repo that started as a copy of the
+   framework tree also has the tooling those tests cover
+   (`lib/changelog-grammar.sh` and its scripts), so the tests pass there and
+   the sync keeps them, reporting `kept <path>`.
 8. Updates and stages `.poetic-version` with the synced channel, ref, and full
    commit hash.
 9. Stages the deletion of any framework file that upstream deleted between
@@ -222,9 +226,11 @@ skip_paths:
 ```
 
 An entry covers the path it names and, if that is a directory, everything
-beneath it: `test` keeps the whole of `test/` as this repo has it. A file
-inside a framework directory cannot be skipped on its own, except one listed
-in `FRAMEWORK_EXCLUDE`, whose earlier copy the sync would otherwise delete.
+beneath it: `test` keeps the whole of `test/` as this repo has it. An entry
+for a single file inside a framework directory (for example
+`src/tools/dead.js`) keeps that file from being deleted, whether because
+upstream deleted it or because it is listed in `FRAMEWORK_EXCLUDE`, but not
+from being overwritten when the sync checks out its directory.
 
 ### Generated `public/*.js` artefacts
 
