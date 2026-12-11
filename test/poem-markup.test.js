@@ -61,15 +61,32 @@ test('a long backslash run with no "?" does not hang (ReDoS guard)', () => {
 test('convertMarkup restores a large number of escapes without quadratic slowdown', () => {
   // Regression guard for TD26071502: escape restoration used to call
   // String.prototype.replace() once per escape inside a loop, each call
-  // rescanning the whole placeholder-laden string from the start —
-  // O(N^2) for N escapes (empirically ~900ms for 50,000 escapes pre-fix,
-  // tens of seconds projected for 200,000). Must now be near-instant.
-  const input = '\\'.repeat(400000); // 200,000 escaped backslash pairs
-  const t0 = Date.now();
-  const result = convertMarkup(input);
-  const elapsed = Date.now() - t0;
-  assert.strictEqual(result, '\\'.repeat(200000));
-  assert.ok(elapsed < 2000, `expected well under 2000ms, took ${elapsed}ms`);
+  // rescanning the whole placeholder-laden string from the start — O(N^2)
+  // for N escapes. Rather than a fixed wall-clock ceiling (flaky under
+  // `npm run coverage`'s c8 instrumentation and on loaded runners — see
+  // issue #357), this measures elapsed time at an input size N and at 2N
+  // and asserts the ratio stays well under 4x: a linear (or O(N log N))
+  // implementation lands close to 2x, while the pre-fix O(N^2) behaviour
+  // lands close to 4x or worse (empirically ~8-9x at this scale).
+  const measure = (pairs) => {
+    const input = '\\'.repeat(pairs * 2); // `pairs` escaped backslash pairs
+    const t0 = Date.now();
+    const result = convertMarkup(input);
+    const elapsed = Date.now() - t0;
+    return { result, elapsed };
+  };
+
+  const n = measure(50000);
+  assert.strictEqual(n.result, '\\'.repeat(50000));
+
+  const twoN = measure(100000);
+  assert.strictEqual(twoN.result, '\\'.repeat(100000));
+
+  const ratio = twoN.elapsed / Math.max(n.elapsed, 1);
+  assert.ok(
+    ratio < 3.5,
+    `expected sub-quadratic scaling (ratio well under 4x), got ${ratio.toFixed(2)}x (N=${n.elapsed}ms, 2N=${twoN.elapsed}ms)`
+  );
 });
 
 test('convertMarkup decodes a long even backslash run to half as many literal backslashes', () => {
