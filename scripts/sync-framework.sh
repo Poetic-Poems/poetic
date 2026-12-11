@@ -164,6 +164,25 @@ FRAMEWORK_PATHS=(
   test
 )
 
+# Paths inside FRAMEWORK_PATHS that stay in the framework. They test tooling
+# that only the framework repo carries (its pull-request changelog gate and
+# release-time changelog assembly: lib/changelog-grammar.sh,
+# scripts/assemble-changelog.sh, scripts/check-changelog-section.sh), so in a
+# consumer they could only fail. They are never synced, and a copy an earlier
+# sync left in a consumer is removed. test/sync-framework.test.js fails if a
+# synced test references a scripts/ or lib/ file the sync does not deliver,
+# which is the cue to add the test here (or to sync what it tests).
+FRAMEWORK_EXCLUDE=(
+  test/assemble-changelog.test.js
+  test/changelog-grammar.test.js
+  test/check-changelog-section.test.js
+  test/helpers/changelog-shell.js
+)
+EXCLUDE_PATHSPECS=()
+for path in "${FRAMEWORK_EXCLUDE[@]}"; do
+  EXCLUDE_PATHSPECS+=(":(exclude)$path")
+done
+
 echo "Syncing from poetic @ $POETIC_REF (${POETIC_COMMIT:0:8})..."
 for path in "${FRAMEWORK_PATHS[@]}"; do
   if is_skipped "$path"; then
@@ -188,15 +207,28 @@ for path in "${FRAMEWORK_PATHS[@]}"; do
   # for a path absent on both sides, which would otherwise mask the (not in
   # poetic) warning below for a stale/typo'd FRAMEWORK_PATHS entry.
   if git rev-parse --verify --quiet "${POETIC_COMMIT}:${path}" >/dev/null \
-      && git diff --quiet "$POETIC_COMMIT" -- "$path" 2>/dev/null; then
+      && git diff --quiet "$POETIC_COMMIT" -- "$path" "${EXCLUDE_PATHSPECS[@]}" 2>/dev/null; then
     echo "  unchanged $path"
     continue
   fi
-  if git checkout "$POETIC_COMMIT" -- "$path" 2>/dev/null; then
+  if git checkout "$POETIC_COMMIT" -- "$path" "${EXCLUDE_PATHSPECS[@]}" 2>/dev/null; then
     echo "  synced  $path"
   else
     echo "  skipped $path (not in poetic)"
   fi
+done
+
+# Remove any framework-only file an earlier sync delivered before it was
+# listed in FRAMEWORK_EXCLUDE. Only a path the consumer tracks is touched, so
+# this is a silent no-op once the copy is gone.
+for path in "${FRAMEWORK_EXCLUDE[@]}"; do
+  git ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || continue
+  if is_skipped "$path"; then
+    echo "  skipped $path (local override; framework-only)"
+    continue
+  fi
+  git rm --quiet -- "$path"
+  echo "  deleted $path (framework-only, not synced)"
 done
 
 current_channel=$(grep '^channel=' "$VERSION_FILE" 2>/dev/null | cut -d= -f2 || echo releases)
@@ -233,7 +265,7 @@ else
       git rm --quiet --ignore-unmatch -- "$deleted_path"
       echo "  deleted $deleted_path (removed upstream)"
     fi
-  done < <(git diff --name-only --diff-filter=D "$OLD_COMMIT" "$POETIC_COMMIT" -- "${FRAMEWORK_PATHS[@]}" 2>/dev/null || true)
+  done < <(git diff --name-only --diff-filter=D "$OLD_COMMIT" "$POETIC_COMMIT" -- "${FRAMEWORK_PATHS[@]}" "${EXCLUDE_PATHSPECS[@]}" 2>/dev/null || true)
 fi
 
 # Build a commit body from the upstream commit messages between the previously
@@ -243,7 +275,7 @@ fi
 COMMIT_BODY=""
 if [ -n "$OLD_COMMIT" ] && [ "$OLD_COMMIT" != "$POETIC_COMMIT" ]; then
   if git cat-file -e "${OLD_COMMIT}^{commit}" 2>/dev/null; then
-    RANGE_LOG=$(git log --oneline --no-decorate "${OLD_COMMIT}..${POETIC_COMMIT}" -- "${FRAMEWORK_PATHS[@]}" 2>/dev/null || true)
+    RANGE_LOG=$(git log --oneline --no-decorate "${OLD_COMMIT}..${POETIC_COMMIT}" -- "${FRAMEWORK_PATHS[@]}" "${EXCLUDE_PATHSPECS[@]}" 2>/dev/null || true)
     if [ -n "$RANGE_LOG" ]; then
       RANGE_LOG_COUNT=$(printf '%s\n' "$RANGE_LOG" | wc -l)
       if [ "$RANGE_LOG_COUNT" -gt 25 ]; then

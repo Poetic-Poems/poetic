@@ -386,6 +386,112 @@ test('leaves an already-synced, unchanged path untouched (no checkout, no mtime 
   assert.strictEqual(readFile(dir, 'docs/GUIDE.md'), 'same content\n');
 });
 
+test('never syncs a framework-only test, and removes a copy an earlier sync left behind', { skip: SKIP }, (t) => {
+  const base = tmpBase(t);
+  const up = path.join(base, 'upstream');
+  initRepo(up);
+  write(up, 'test/shared.test.js', '// a test consumers run\n');
+  write(up, 'test/assemble-changelog.test.js', '// framework-only\n');
+  write(up, 'test/changelog-grammar.test.js', '// framework-only\n');
+  write(up, 'test/helpers/changelog-shell.js', '// framework-only\n');
+  const c1 = commitAll(up, 'chore: upstream v1');
+  write(up, 'test/assemble-changelog.test.js', '// framework-only, revised\n');
+  commitAll(up, 'test: revise a framework-only test');
+  write(up, 'test/shared.test.js', '// a test consumers run, revised\n');
+  const c3 = commitAll(up, 'test: revise a shared test');
+
+  // The consumer last synced c1 with a script that still copied the whole
+  // test/ directory, so it carries the framework-only tests.
+  const { dir: cons } = makeConsumer(base, up, { versionCommit: c1 });
+  write(cons, 'test/shared.test.js', '// a test consumers run\n');
+  write(cons, 'test/changelog-grammar.test.js', '// framework-only\n');
+  write(cons, 'test/helpers/changelog-shell.js', '// framework-only\n');
+  commitAll(cons, 'chore: sync framework from poetic main');
+
+  const res = runSync(cons, ['--ref', 'main', '--commit']);
+  assert.strictEqual(res.status, 0, res.stderr);
+
+  // The shared test still syncs; the framework-only ones never arrive.
+  assert.strictEqual(readFile(cons, 'test/shared.test.js'), '// a test consumers run, revised\n');
+  assert.ok(!fs.existsSync(path.join(cons, 'test/assemble-changelog.test.js')),
+    'a framework-only test must not be synced');
+
+  // The copies the earlier sync left behind are removed in the same commit.
+  for (const rel of ['test/changelog-grammar.test.js', 'test/helpers/changelog-shell.js']) {
+    assert.ok(res.stdout.includes(`deleted ${rel} (framework-only, not synced)`), res.stdout);
+    assert.ok(!fs.existsSync(path.join(cons, rel)), `${rel} should be gone`);
+  }
+  const changed = git(cons, 'show', '--name-status', '--format=', 'HEAD');
+  assert.match(changed, /^D\s+test\/changelog-grammar\.test\.js$/m, changed);
+
+  // A commit touching only framework-only paths is not summarised as a change.
+  const body = git(cons, 'log', '-1', '--format=%b');
+  assert.ok(body.includes('test: revise a shared test'), body);
+  assert.ok(!body.includes('test: revise a framework-only test'), body);
+  assert.match(readFile(cons, '.poetic-version'), new RegExp(`^commit=${c3}$`, 'm'));
+});
+
+// The guard for the exclusion above: a test the sync delivers must not reach
+// for a scripts/ or lib/ file the sync does not deliver, or every consumer's
+// `npm test` fails on a missing file. It reads this repository's own sources,
+// so it runs only here; in a consumer (marked by the .poetic-version file the
+// sync writes) the excluded tests are already gone.
+const IS_CONSUMER_REPO = fs.existsSync(path.join(REPO_ROOT, '.poetic-version'));
+
+function bashArray(script, name) {
+  const m = script.match(new RegExp(`^${name}=\\(\\n([\\s\\S]*?)^\\)`, 'm'));
+  assert.ok(m, `${name}=( … ) not found in scripts/sync-framework.sh`);
+  return m[1].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+}
+
+function listFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? listFiles(p) : [p];
+  });
+}
+
+test('every synced test only reaches scripts/ and lib/ files the sync also delivers', {
+  skip: IS_CONSUMER_REPO && 'consumer repo: checks the framework\'s own FRAMEWORK_PATHS against its tests',
+}, () => {
+  const script = fs.readFileSync(SCRIPT_SRC, 'utf8');
+  const synced = bashArray(script, 'FRAMEWORK_PATHS');
+  const excluded = bashArray(script, 'FRAMEWORK_EXCLUDE');
+  const isExcluded = (rel) => excluded.includes(rel);
+  const isSynced = (rel) => !isExcluded(rel)
+    && synced.some((p) => rel === p || rel.startsWith(`${p}/`));
+
+  for (const rel of excluded) {
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, rel)),
+      `FRAMEWORK_EXCLUDE lists ${rel}, which no longer exists: drop the entry`);
+  }
+
+  const refPatterns = [
+    // path.join(…, 'scripts', 'name') and the like
+    /['"`](scripts|lib)['"`]\s*,\s*['"`]([^'"`]+)['"`]/g,
+    // 'scripts/name', '../scripts/name' (require paths included)
+    /['"`](?:\.\.\/)*(scripts|lib)\/([^'"`\s]+)['"`]/g,
+  ];
+  const problems = [];
+  for (const file of listFiles(path.join(REPO_ROOT, 'test'))) {
+    const rel = path.relative(REPO_ROOT, file).split(path.sep).join('/');
+    if (!rel.endsWith('.js') || !isSynced(rel)) continue;
+    const code = fs.readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|\s)\/\/.*$/gm, '$1');
+    for (const re of refPatterns) {
+      for (const [, dir, name] of code.matchAll(re)) {
+        const target = `${dir}/${name}`;
+        const candidates = [target, `${target}.js`];
+        if (!candidates.some(isSynced)) problems.push(`${rel} → ${target}`);
+      }
+    }
+  }
+  assert.deepStrictEqual(problems, [],
+    'these synced tests need files consumers do not receive; add the tests to '
+    + 'FRAMEWORK_EXCLUDE in scripts/sync-framework.sh, or sync what they test');
+});
+
 test('rejects an unknown argument', { skip: SKIP }, (t) => {
   const base = tmpBase(t);
   const { dir: up } = makeUpstream(base);
