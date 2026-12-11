@@ -642,7 +642,7 @@ function references(rel, code) {
   const out = [];
   // scripts/x and lib/x however they are written: a bare string, './scripts/x',
   // '../scripts/x', `${REPO_ROOT}/scripts/x`, "$ROOT/lib/x.sh", 'bash scripts/x'.
-  for (const [, top, name] of code.matchAll(/(?<![\w.-])(scripts|lib)\/([\w.\/-]+)/g)) {
+  for (const [, top, name] of code.matchAll(/(?<![\w.-])(scripts|lib)\/([\w./-]+)/g)) {
     out.push(`${top}/${name}`);
   }
   // path.join(anything, 'scripts', 'x') and the like.
