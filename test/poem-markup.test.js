@@ -70,10 +70,15 @@ test('convertMarkup restores a large number of escapes without quadratic slowdow
   // lands close to 4x or worse (empirically ~8-9x at this scale).
   const measure = (pairs) => {
     const input = '\\'.repeat(pairs * 2); // `pairs` escaped backslash pairs
-    const t0 = Date.now();
-    const result = convertMarkup(input);
-    const elapsed = Date.now() - t0;
-    return { result, elapsed };
+    let result = convertMarkup(input); // untimed warm-up; discard
+    let minElapsed = Infinity;
+    for (let i = 0; i < 4; i += 1) {
+      const t0 = Date.now();
+      result = convertMarkup(input);
+      const elapsed = Date.now() - t0;
+      if (elapsed < minElapsed) minElapsed = elapsed;
+    }
+    return { result, elapsed: minElapsed };
   };
 
   const n = measure(50000);
