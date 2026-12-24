@@ -3,10 +3,9 @@
  * Build script to generate all-poems.html and index.html for GitHub Pages.
  * Individual poems are already built by the previous step in the npm script chain.
  *
- * Changes vs. v0.1:
- *   - Renders poem fragments in-memory via poem-render (no longer reads <slug>.html files).
- *   - Adds <script src="poetic.js" defer> to all-poems.html (shared Audiomack loader).
- *   - Index links now point to <slug>/ (clean URL) instead of <slug>.html.
+ * Renders poem fragments in-memory via poem-render. Adds <script src="poetic.js"
+ * defer> to all-poems.html for the shared Audiomack loader. Index links use
+ * clean <slug>/ URLs.
  */
 
 const fs = require('fs');
