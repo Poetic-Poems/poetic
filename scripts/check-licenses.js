@@ -94,7 +94,10 @@ function licenseFromNodeModules(pkgPath) {
 // when they are all on the allow-list. `devOptional` entries are checked too:
 // npm sets that flag on a package reachable both from the dev tree and as an
 // optional dependency of a production dependency, so a production install can
-// still put it on disk. Only strictly-dev entries are skipped.
+// still put it on disk. Only strictly-dev entries are skipped — this check is
+// production-dependency-only by design, since that is the surface this
+// repo's own `files` field actually ships; build-time tooling (eslint, c8,
+// js-beautify, puppeteer-core, …) is out of scope.
 function main({ rootDir = process.cwd() } = {}) {
   const lockPath = path.join(rootDir, 'package-lock.json');
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
