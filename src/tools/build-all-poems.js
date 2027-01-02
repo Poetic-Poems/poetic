@@ -26,9 +26,9 @@ const {
 const beautify = require('js-beautify');
 const { isHelpRequested } = require('./cli-help');
 
-// The builtin song handlers are a global build input (their YAML source, still
-// the human-authored form even though song-handlers.js now loads the generated
-// data module) — editing them must rebuild the aggregate pages.
+// The builtin song handlers are a global build input: their YAML source is
+// the human-authored form, even though song-handlers.js loads the generated
+// data module — editing the YAML must rebuild the aggregate pages.
 const BUILTIN_HANDLERS_PATH = path.join(REPO_ROOT, 'src', 'song-handlers.yaml');
 
 // Defaults for main()'s options — overridable by tests only; the npm run
@@ -40,8 +40,8 @@ const PUBLIC_DIR = path.join(REPO_ROOT, 'public');
 // public/all-poems.js calls date-utils.js's parseDateForSorting() to sort the
 // table's date column, so date-utils.js must also be reachable as a plain
 // browser script under public/. Rather than hand-maintaining a second copy
-// (the drift risk this replaces), copy the Node source verbatim on every
-// build — src/tools/date-utils.js stays the single source of truth, and
+// (and risking it drifting from the original), copy the Node source verbatim
+// on every build — src/tools/date-utils.js stays the single source of truth, and
 // public/date-utils.js is a build artefact (see .gitignore).
 function copyDateUtilsAsset(publicDir) {
   const src = path.join(__dirname, 'date-utils.js');
@@ -417,8 +417,8 @@ function generateIndexHtml(
  * sizes already on disk — no YAML parsing — so it's tried first; only when it
  * can't tell (a poem/partial/`$ref` target was actually added, removed, or
  * edited, or there's no prior manifest) does this fall back to the full,
- * parse-driven computation and ask needsRebuildAggregate() for the final
- * answer, exactly as before this fast path existed.
+ * parse-driven computation and ask needsRebuildAggregate() for the final,
+ * authoritative answer.
  *
  * @param {object} options
  * @param {string} options.poemsDir
