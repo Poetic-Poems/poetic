@@ -119,9 +119,12 @@ On macOS or native Linux without nvm, the script is a transparent pass-through
 
 - The script uses `exec`, so it replaces the current shell process — there is
   no overhead from an extra shell layer.
-- The nvm version selected is the default (`nvm use node`), i.e. the most
-  recently installed version.  To pin a version, set a `.nvmrc` file in the
-  repo root.
+- When present, the checkout's root `.nvmrc` selects the Node version, even
+  when the wrapper is run from another working directory. The framework pins
+  Node 22; a consumer can set its own `.nvmrc`. Run `nvm install` from the
+  checkout root to install the pinned version if it is not installed yet.
+  Consumers without a pin retain the `nvm use node` behavior (newest installed
+  version).
 
 ---
 
